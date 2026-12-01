@@ -9,7 +9,7 @@ import threading
 from collections.abc import AsyncIterator, Callable, Coroutine
 from dataclasses import dataclass
 from types import TracebackType
-from typing import Any, Literal, Self, TypeVar, cast, get_args
+from typing import Any, Literal, TypeAlias, TypeVar, cast, get_args
 
 from . import _core
 from ._loop import FutureSlot, schedule
@@ -36,9 +36,10 @@ __all__ = [
 ]
 
 _T = TypeVar("_T")
+_PC = TypeVar("_PC", bound="PeerConnection")
 
-type SdpType = Literal["offer", "answer", "pranswer", "rollback"]
-_SDP_TYPES: frozenset[str] = frozenset(get_args(SdpType.__value__))
+SdpType: TypeAlias = Literal["offer", "answer", "pranswer", "rollback"]
+_SDP_TYPES: frozenset[str] = frozenset(get_args(SdpType))
 
 
 def _coerce_sdp_type(raw: str | None, default: SdpType = "offer") -> SdpType:
@@ -121,7 +122,7 @@ class DataChannelEvent:
     channel: DataChannel
 
 
-type PCEvent = (
+PCEvent: TypeAlias = (
     LocalDescriptionEvent
     | LocalCandidateEvent
     | StateChangeEvent
@@ -683,7 +684,7 @@ class PeerConnection:
 
         await self._closed_event.wait()
 
-    async def __aenter__(self) -> Self:
+    async def __aenter__(self: _PC) -> _PC:
         return self
 
     async def __aexit__(
