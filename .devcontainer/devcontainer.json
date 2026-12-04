@@ -12,6 +12,14 @@
 
 	// Claude Code in user mode (~/.local/bin, auto-updates without sudo).
 	"postCreateCommand": ".devcontainer/post-create.sh",
+	// Claude Code config (login, settings, memory) on a named volume per
+	// dev container, kept across rebuilds; ownership fixed in post-create.sh.
+	"containerEnv": {
+		"CLAUDE_CONFIG_DIR": "/home/vscode/.claude"
+	},
+	"mounts": [
+		"source=claude-code-config-${devcontainerId},target=/home/vscode/.claude,type=volume"
+	],
 	"remoteEnv": {
 		"PATH": "${containerEnv:PATH}:/home/vscode/.local/bin"
 	},
