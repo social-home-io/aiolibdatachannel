@@ -105,8 +105,8 @@ def emit(kind: int, handle: int, *payload: Any) -> None:
     """Fire the dispatcher synchronously with ``(kind, handle, *payload)``.
 
     Tests use this to simulate libdatachannel callbacks — e.g. pushing
-    a state change, delivering a DataChannel to the answerer, or
-    injecting an inbound message.
+    a state change or delivering a DataChannel to the answerer. Inbound
+    messages go through :func:`deliver`.
     """
     with _state_lock:
         fn = _dispatcher
@@ -298,6 +298,33 @@ def create_data_channel(
 
 def delete_data_channel(dc: int) -> None:
     _dcs.pop(dc, None)
+    with _state_lock:
+        _inbox.pop(dc, None)
+
+
+# ---- Received-message inbox (mirrors bindings.cpp) --------------------
+#
+# The real trampoline queues each message in a per-channel inbox and fires
+# CB_DC_MESSAGE (no payload) only when the inbox goes from empty to
+# non-empty; ``take_messages`` collects the batch. ``deliver`` plays the
+# trampoline's part.
+
+_inbox: dict[int, list[bytes | str]] = {}
+
+
+def deliver(dc: int, data: bytes | str) -> None:
+    """Simulate libdatachannel receiving ``data`` on ``dc``."""
+    with _state_lock:
+        queue = _inbox.setdefault(dc, [])
+        wake = not queue
+        queue.append(data)
+    if wake:
+        emit(CB_DC_MESSAGE, dc)
+
+
+def take_messages(dc: int) -> list[bytes | str]:
+    with _state_lock:
+        return _inbox.pop(dc, [])
 
 
 def set_dc_open_callback(dc: int, enable: bool) -> None:
@@ -413,6 +440,7 @@ def cleanup() -> None:
     _pcs.clear()
     _dcs.clear()
     _errors.clear()
+    _inbox.clear()
 
 
 def set_thread_pool_size(count: int) -> int:
@@ -432,6 +460,7 @@ def reset() -> None:
     _pcs.clear()
     _dcs.clear()
     _errors.clear()
+    _inbox.clear()
 
 
 def pc_info(pc: int) -> dict[str, Any] | None:

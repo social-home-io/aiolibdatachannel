@@ -35,6 +35,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include <rtc/rtc.h>
@@ -208,17 +209,52 @@ void RTC_API tr_dc_error(int id, const char *err, void *) {
         int(CB_DC_ERROR), id, std::string(err ? err : "")));
 }
 
+// ---- Received-message inbox --------------------------------------------
+//
+// The message trampoline is the hot path: one call per received message.
+// It does NOT take the GIL per message. It copies the payload (only valid
+// during the callback) into the channel's inbox under a plain mutex, and
+// takes the GIL to fire CB_DC_MESSAGE only when the inbox goes from empty
+// to non-empty. The loop thread then collects the whole batch with
+// ``take_messages`` — one GIL round-trip on the worker and one loop
+// wake-up per burst instead of per message.
+//
+// No lost wake-up: the empty check and ``take_messages``' swap happen
+// under the same mutex, so a message pushed after a take sees an empty
+// inbox and fires again. The worst race is a take that finds nothing.
+// The inbox holds C++ strings only — still no Python state per handle.
+
+struct InboxMsg {
+    std::string data;
+    bool text;
+};
+
+static std::mutex g_inbox_mutex;
+static std::unordered_map<int, std::vector<InboxMsg>> g_inbox;
+
 void RTC_API tr_dc_message(int id, const char *data, int size, void *) {
-    nb::gil_scoped_acquire gil;
-    if (size < 0) {
-        // Null-terminated text payload.
-        std::string text = data ? std::string(data) : std::string();
-        safe_call_dispatcher(nb::make_tuple(int(CB_DC_MESSAGE), id, text, true));
-    } else {
-        // Binary payload of known length.
-        nb::bytes payload(data, static_cast<size_t>(size));
-        safe_call_dispatcher(nb::make_tuple(int(CB_DC_MESSAGE), id, payload, false));
+    bool wake;
+    {
+        std::lock_guard<std::mutex> lock(g_inbox_mutex);
+        auto &q = g_inbox[id];
+        wake = q.empty();
+        if (size < 0) {
+            // Null-terminated text payload.
+            q.push_back({std::string(data ? data : ""), true});
+        } else {
+            // Binary payload of known length.
+            q.push_back({std::string(data, static_cast<size_t>(size)), false});
+        }
     }
+    if (wake) {
+        nb::gil_scoped_acquire gil;
+        safe_call_dispatcher(nb::make_tuple(int(CB_DC_MESSAGE), id));
+    }
+}
+
+void drop_inbox(int dc) {
+    std::lock_guard<std::mutex> lock(g_inbox_mutex);
+    g_inbox.erase(dc);
 }
 
 void RTC_API tr_dc_buffered_amount_low(int id, void *) {
@@ -497,6 +533,8 @@ NB_MODULE(_native, m) {
             rtcSetBufferedAmountLowCallback(dc, nullptr);
             rtcDeleteDataChannel(dc);
         });
+        // After the delete no trampoline can push for ``dc`` any more.
+        drop_inbox(dc);
     });
 
     // ---- DataChannel callback registration ------------------------------
@@ -571,6 +609,34 @@ NB_MODULE(_native, m) {
               "rtcSendMessage");
     });
 
+    // Every message received since the last call, oldest first. Runs on
+    // the loop thread; see "Received-message inbox" above.
+    m.def("take_messages", [](int dc) {
+        std::vector<InboxMsg> batch;
+        {
+            std::lock_guard<std::mutex> lock(g_inbox_mutex);
+            auto it = g_inbox.find(dc);
+            if (it != g_inbox.end()) batch.swap(it->second);
+        }
+        nb::list out;
+        for (const auto &msg : batch) {
+            PyObject *obj;
+            if (msg.text) {
+                // A peer sending invalid UTF-8 as text must not break the
+                // batch (or the loop callback): replace bad bytes.
+                obj = PyUnicode_DecodeUTF8(msg.data.data(),
+                                           static_cast<Py_ssize_t>(msg.data.size()),
+                                           "replace");
+            } else {
+                obj = PyBytes_FromStringAndSize(msg.data.data(),
+                                                static_cast<Py_ssize_t>(msg.data.size()));
+            }
+            if (obj == nullptr) throw nb::python_error();
+            out.append(nb::steal(obj));
+        }
+        return out;
+    });
+
     m.def("is_open", [](int dc) { return bool(rtcIsOpen(dc)); });
     m.def("is_closed", [](int dc) { return bool(rtcIsClosed(dc)); });
     m.def("buffered_amount", [](int dc) {
@@ -614,7 +680,11 @@ NB_MODULE(_native, m) {
         no_gil([] { rtcPreload(); });
     });
     m.def("cleanup", []() {
-        no_gil([] { rtcCleanup(); });
+        no_gil([] {
+            rtcCleanup();
+            std::lock_guard<std::mutex> lock(g_inbox_mutex);
+            g_inbox.clear();
+        });
     });
     m.def("set_thread_pool_size", [](int count) {
         return check(rtcSetThreadPoolSize(count), "rtcSetThreadPoolSize");

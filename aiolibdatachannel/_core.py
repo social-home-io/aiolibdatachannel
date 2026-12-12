@@ -119,7 +119,14 @@ def _dispatch(kind: int, handle: int, *payload: Any) -> None:
     must not block: the caller may hold libdatachannel's internal callback
     mutex.
     """
-    if kind == _CB_LOCAL_DESCRIPTION:
+    # Messages first: by far the most frequent callback. It carries no
+    # payload — it only says "the channel's inbox has messages";
+    # ``DataChannel.take_messages`` collects them on the loop thread.
+    if kind == _CB_DC_MESSAGE:
+        dc = _lookup_dc(handle)
+        if dc is not None:
+            _fire(dc._callbacks.get("message"))
+    elif kind == _CB_LOCAL_DESCRIPTION:
         pc = _lookup_pc(handle)
         if pc is not None:
             _fire(pc._callbacks.get("local_description"), *payload)
@@ -159,12 +166,6 @@ def _dispatch(kind: int, handle: int, *payload: Any) -> None:
         dc = _lookup_dc(handle)
         if dc is not None:
             _fire(dc._callbacks.get("error"), *payload)
-    elif kind == _CB_DC_MESSAGE:
-        dc = _lookup_dc(handle)
-        if dc is not None:
-            # payload = (data: bytes|str, is_text: bool)
-            data, _is_text = payload
-            _fire(dc._callbacks.get("message"), data)
     elif kind == _CB_DC_BUFFERED_AMOUNT_LOW:
         dc = _lookup_dc(handle)
         if dc is not None:
@@ -406,7 +407,7 @@ class DataChannel:
         self._callbacks["error"] = callback
         _native.set_dc_error_callback(self._handle, True)
 
-    def set_on_message(self, callback: Callable[[bytes | str], None]) -> None:
+    def set_on_message(self, callback: Callable[[], None]) -> None:
         self._callbacks["message"] = callback
         _native.set_dc_message_callback(self._handle, True)
 
@@ -415,6 +416,12 @@ class DataChannel:
         _native.set_dc_buffered_amount_low_callback(self._handle, True)
 
     # ---- Messaging ------------------------------------------------------
+
+    def take_messages(self) -> list[bytes | str]:
+        """Every message received since the last call, oldest first."""
+        if self._destroyed:
+            return []
+        return list(_native.take_messages(self._handle))
 
     def send_bytes(self, data: bytes | bytearray | memoryview) -> None:
         _native.send_bytes(self._handle, data)

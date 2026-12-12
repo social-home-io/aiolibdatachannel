@@ -93,15 +93,28 @@ class DataChannel:
     def _cb_error(self, message: str) -> None:
         schedule(self._loop, self._handle_error, message)
 
-    def _cb_message(self, data: bytes | str) -> None:
-        schedule(self._loop, self._handle_message, data)
+    def _cb_message(self) -> None:
+        # The binding queues received messages in a per-channel inbox
+        # WITHOUT the GIL and fires this only when the inbox goes from
+        # empty to non-empty: one loop wake-up (and one GIL round-trip on
+        # the worker) per burst, not per message. ``_drain_inbox`` takes
+        # the whole batch; a message that lands after the take finds the
+        # inbox empty and fires this again, so none is left behind.
+        schedule(self._loop, self._drain_inbox)
 
     def _cb_buffered_low(self) -> None:
         schedule(self._loop, self._buffered_low_event.set)
 
     # ---- Loop-thread dispatchers ----------------------------------------
 
+    def _drain_inbox(self) -> None:
+        for data in self._native.take_messages():
+            self._handle_message(data)
+
     def _handle_closed(self) -> None:
+        # Deliver what arrived before the close ahead of the sentinel,
+        # whatever order the loop runs the scheduled callbacks in.
+        self._drain_inbox()
         self._closed_slot.set(None)
         if not self._open_slot.future.done():
             self._open_slot.fail(ConnectionClosedError("channel closed before open"))
