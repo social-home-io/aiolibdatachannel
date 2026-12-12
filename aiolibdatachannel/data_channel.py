@@ -194,14 +194,35 @@ class DataChannel:
 
         await self._closed_slot.future
 
-    async def send(self, data: bytes | str, *, wait_for_drain: bool = True) -> None:
+    async def send(
+        self,
+        data: bytes | bytearray | memoryview | str,
+        *,
+        wait_for_drain: bool = True,
+    ) -> None:
         """Send a message over the channel.
+
+        ``bytes``-like data (``bytes``, ``bytearray``, a contiguous
+        ``memoryview``) goes out as a binary message, without a copy; a
+        ``str`` goes out as a text message. A text message cannot hold
+        ``"\\x00"`` (libdatachannel takes text as a NUL-terminated string),
+        so that raises :class:`ValueError`: send it as bytes instead.
 
         If ``wait_for_drain`` is true and the send buffer is above the
         configured low-water mark, this coroutine awaits the
         ``buffered_amount_low`` event before sending. That gives backpressure
         for free when interleaved with a steady producer.
         """
+
+        # Argument errors first, before anything can suspend: they are the
+        # caller's bug whatever state the channel is in.
+        if isinstance(data, str):
+            if "\x00" in data:
+                raise ValueError(
+                    "a text message cannot contain a NUL character; send bytes instead",
+                )
+        elif not isinstance(data, (bytes, bytearray, memoryview)):
+            raise TypeError(f"send() expected bytes or str, got {type(data).__name__}")
 
         if self._destroyed or self._native.is_closed():
             raise ConnectionClosedError("cannot send on a closed channel")
@@ -226,12 +247,10 @@ class DataChannel:
                 "channel closed while waiting to send",
             )
 
-        if isinstance(data, (bytes, bytearray, memoryview)):
-            self._native.send_bytes(bytes(data))
-        elif isinstance(data, str):
+        if isinstance(data, str):
             self._native.send_text(data)
         else:
-            raise TypeError(f"send() expected bytes or str, got {type(data).__name__}")
+            self._native.send_bytes(data)
 
         # Block the next send only while the buffer is ABOVE the
         # threshold. libdatachannel fires ``buffered_amount_low`` only

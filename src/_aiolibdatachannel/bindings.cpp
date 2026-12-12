@@ -29,6 +29,7 @@
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
 
+#include <climits>
 #include <cstdint>
 #include <cstring>
 #include <mutex>
@@ -253,6 +254,12 @@ auto no_gil(F &&f) -> decltype(f()) {
     nb::gil_scoped_release release;
     return f();
 }
+
+// Releases a Py_buffer on scope exit, including when check() throws.
+struct BufferRelease {
+    Py_buffer *view;
+    ~BufferRelease() { PyBuffer_Release(view); }
+};
 
 // ---- Binding entry point -------------------------------------------------
 
@@ -528,16 +535,39 @@ NB_MODULE(_native, m) {
 
     // ---- DataChannel I/O -------------------------------------------------
 
-    m.def("send_bytes", [](int dc, nb::bytes data) {
-        const char *buf = data.c_str();
-        int size = static_cast<int>(data.size());
+    // Binary message from any C-contiguous buffer (bytes, bytearray,
+    // memoryview, ...): no copy into an intermediate ``bytes``. The view
+    // pins the buffer — a bytearray cannot be resized while we hold it —
+    // so the GIL can be released around the send.
+    m.def("send_bytes", [](int dc, nb::handle data) {
+        Py_buffer view;
+        if (PyObject_GetBuffer(data.ptr(), &view, PyBUF_C_CONTIGUOUS) != 0) {
+            throw nb::python_error();
+        }
+        BufferRelease release{&view};
+        if (view.len > INT_MAX) {
+            throw nb::value_error("message too large");
+        }
+        const char *buf = static_cast<const char *>(view.buf);
+        int size = static_cast<int>(view.len);
         check(no_gil([&] { return rtcSendMessage(dc, buf, size); }),
               "rtcSendMessage");
     });
 
-    m.def("send_text", [](int dc, const std::string &text) {
-        // size < 0 → null-terminated string.
-        check(no_gil([&] { return rtcSendMessage(dc, text.c_str(), -1); }),
+    // Text message. libdatachannel takes text as a NUL-terminated string
+    // (size < 0), so a NUL inside the text would silently cut it short:
+    // refuse it instead. The UTF-8 comes straight from the str (CPython
+    // caches it and keeps it NUL-terminated) — no std::string copy.
+    m.def("send_text", [](int dc, nb::str text) {
+        Py_ssize_t len = 0;
+        const char *utf8 = PyUnicode_AsUTF8AndSize(text.ptr(), &len);
+        if (utf8 == nullptr) throw nb::python_error();
+        if (std::memchr(utf8, '\0', static_cast<size_t>(len)) != nullptr) {
+            throw nb::value_error(
+                "a text message cannot contain a NUL character; "
+                "send bytes instead");
+        }
+        check(no_gil([&] { return rtcSendMessage(dc, utf8, -1); }),
               "rtcSendMessage");
     });
 

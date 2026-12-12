@@ -128,3 +128,36 @@ async def test_send_after_drain_below_threshold_does_not_hang() -> None:
 
         await asyncio.wait_for(tx.send(b"next"), timeout=5.0)
         assert await asyncio.wait_for(rx.recv(), timeout=5.0) == b"next"
+
+
+@pytest.mark.asyncio
+async def test_send_input_types_round_trip() -> None:
+    """Every accepted ``send()`` input arrives intact; a NUL in text is
+    refused by the native layer too (libdatachannel would cut it short)."""
+    cfg = RTCConfiguration()
+    async with PeerConnection(cfg) as offerer, PeerConnection(cfg) as answerer:
+        dc = await offerer.create_data_channel("types")
+        offerer.spawn_task(_forward(offerer, answerer))
+        answerer.spawn_task(_forward(answerer, offerer))
+        offer = await offerer.set_local_description("offer")
+        await answerer.set_remote_description(offer.sdp, offer.type)
+        answer = await answerer.set_local_description("answer")
+        await offerer.set_remote_description(answer.sdp, answer.type)
+        incoming = await asyncio.wait_for(answerer.accept_data_channel(), timeout=10.0)
+        await asyncio.wait_for(dc.wait_open(), timeout=10.0)
+        await asyncio.wait_for(incoming.wait_open(), timeout=10.0)
+
+        cases: list[tuple[object, object]] = [
+            ("grüße · 你好 · 🙂", "grüße · 你好 · 🙂"),
+            (bytearray(b"\x00ba\x00"), b"\x00ba\x00"),
+            (memoryview(b"0123456789")[2:6], b"2345"),
+            (b"\x00" * 3, b"\x00\x00\x00"),
+        ]
+        for sent, expected in cases:
+            await dc.send(sent)  # type: ignore[arg-type]
+            got = await asyncio.wait_for(incoming.recv(), timeout=5.0)
+            assert got == expected
+
+        # The Python layer refuses first; the binding is the safety net.
+        with pytest.raises(ValueError, match="NUL"):
+            dc._native.send_text("ab\x00cd")  # type: ignore[attr-defined]

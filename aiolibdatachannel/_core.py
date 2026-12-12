@@ -416,7 +416,7 @@ class DataChannel:
 
     # ---- Messaging ------------------------------------------------------
 
-    def send_bytes(self, data: bytes) -> None:
+    def send_bytes(self, data: bytes | bytearray | memoryview) -> None:
         _native.send_bytes(self._handle, data)
 
     def send_text(self, data: str) -> None:

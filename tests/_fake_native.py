@@ -323,7 +323,9 @@ def set_dc_buffered_amount_low_callback(dc: int, enable: bool) -> None:
 # I/O + state
 
 
-def send_bytes(dc: int, data: bytes) -> None:
+def send_bytes(dc: int, data: bytes | bytearray | memoryview) -> None:
+    # Mirrors the binding: any contiguous buffer, no copy on the way in.
+    memoryview(data).cast("B")
     _raise_if_injected("rtcSendMessage")
     info = _dcs.get(dc)
     if info is None:
@@ -332,6 +334,9 @@ def send_bytes(dc: int, data: bytes) -> None:
 
 
 def send_text(dc: int, text: str) -> None:
+    # Mirrors the binding: libdatachannel takes text NUL-terminated.
+    if "\x00" in text:
+        raise ValueError("a text message cannot contain a NUL character; send bytes instead")
     _raise_if_injected("rtcSendMessage")
     info = _dcs.get(dc)
     if info is None:
