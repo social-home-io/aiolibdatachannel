@@ -208,15 +208,23 @@ class DataChannel:
 
         if wait_for_drain and not self._buffered_low_event.is_set():
             await self._buffered_low_event.wait()
-            # ``_handle_closed`` sets ``_buffered_low_event`` on close
-            # to release waiters. Re-check the close flags before we
-            # try to push more bytes into a torn-down native handle;
-            # without this the next ``send_bytes`` raises an opaque
-            # RTCError from libdatachannel.
-            if self._destroyed or self._native.is_closed():
-                raise ConnectionClosedError(
-                    "channel closed while waiting to send",
-                )
+        else:
+            # Always suspend once, even when there is nothing to wait
+            # for. Otherwise a producer loop (``while True: await
+            # dc.send(...)``) below the threshold never gives the loop
+            # back: other tasks starve and a ``cancel()`` is never
+            # delivered. Yielding before the native send means a
+            # cancelled ``send()`` sent nothing.
+            await asyncio.sleep(0)
+        # ``_handle_closed`` sets ``_buffered_low_event`` on close to
+        # release waiters, and the channel can close during either
+        # suspension above. Re-check the close flags before we push
+        # bytes into a torn-down native handle; without this the next
+        # ``send_bytes`` raises an opaque RTCError from libdatachannel.
+        if self._destroyed or self._native.is_closed():
+            raise ConnectionClosedError(
+                "channel closed while waiting to send",
+            )
 
         if isinstance(data, (bytes, bytearray, memoryview)):
             self._native.send_bytes(bytes(data))
