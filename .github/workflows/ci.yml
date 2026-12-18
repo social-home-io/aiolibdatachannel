@@ -75,7 +75,12 @@ jobs:
         # setup is a separate investment and we don't currently publish
         # Windows wheels either.
         os: [ubuntu-latest, macos-latest]
-        python: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
+        # Oldest and newest supported Python only. Six macOS jobs per
+        # push often did not all get a runner (GitHub macOS arm64
+        # capacity) and went red after 15 minutes without running. The
+        # versions in between are built and smoke-tested per wheel by
+        # the release workflow (cibuildwheel, cp310-cp315).
+        python: ["3.10", "3.15"]
     steps:
       - uses: actions/checkout@v4
         with:
