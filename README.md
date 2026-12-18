@@ -67,6 +67,29 @@ asyncio.run(main())
 See `examples/offerer.py` and `examples/answerer.py` for a runnable pair of
 scripts that negotiate over stdin/stdout.
 
+## Persistent certificate
+
+By default libdatachannel generates a new DTLS certificate for every
+connection, so the fingerprint in the SDP changes each time. To keep a
+stable identity (for example when a peer pins your fingerprint), pass
+the certificate and its private key as PEM text:
+
+```python
+from pathlib import Path
+
+config = RTCConfiguration(
+    certificate_pem=Path("cert.pem").read_text(),
+    key_pem=Path("key.pem").read_text(),
+)
+async with PeerConnection(config) as pc:
+    ...
+```
+
+Both fields take the PEM contents, not file paths, and must be set
+together. The key must be unencrypted. With OpenSSL, a mismatched key
+causes the connection to fail during DTLS setup, not at construction.
+When you supply a certificate, libdatachannel ignores `certificate_type`.
+
 ## Logging
 
 Route libdatachannel's internal logs through Python's standard

@@ -205,6 +205,8 @@ class PeerConnection:
         disable_auto_negotiation: bool = True,
         certificate_type: int = 0,
         ice_transport_policy: int = 0,
+        certificate_pem: str | None = None,
+        key_pem: str | None = None,
     ) -> None:
         self._handle: int = _native.create_peer_connection(
             ice_servers=list(ice_servers),
@@ -216,6 +218,8 @@ class PeerConnection:
             disable_auto_negotiation=disable_auto_negotiation,
             certificate_type=certificate_type,
             ice_transport_policy=ice_transport_policy,
+            certificate_pem=certificate_pem,
+            key_pem=key_pem,
         )
         self._callbacks: dict[str, Callable[..., None]] = {}
         self._destroyed = False

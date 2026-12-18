@@ -13,7 +13,7 @@ from typing import Any, Literal, TypeAlias, TypeVar, cast, get_args
 
 from . import _core
 from ._loop import FutureSlot, schedule
-from .config import DataChannelOptions, RTCConfiguration
+from .config import DataChannelOptions, RTCConfiguration, _validate_certificate_pem
 from .data_channel import DataChannel
 from .enums import GatheringState, ICEState, RTCState, SignalingState
 from .exceptions import ConnectionClosedError, RTCError
@@ -157,6 +157,8 @@ class PeerConnection:
     def __init__(self, config: RTCConfiguration | None = None) -> None:
         self._loop = asyncio.get_running_loop()
         cfg = config or RTCConfiguration()
+        certificate_pem, key_pem = cfg.certificate_pem, cfg.key_pem
+        _validate_certificate_pem(certificate_pem, key_pem)
         self._native = _core.PeerConnection(
             ice_servers=[
                 entry if isinstance(entry, str) else entry.to_url() for entry in cfg.ice_servers
@@ -169,6 +171,8 @@ class PeerConnection:
             disable_auto_negotiation=cfg.disable_auto_negotiation,
             certificate_type=int(cfg.certificate_type),
             ice_transport_policy=int(cfg.ice_transport_policy),
+            certificate_pem=certificate_pem,
+            key_pem=key_pem,
         )
 
         self._state = RTCState.NEW

@@ -138,11 +138,15 @@ def create_peer_connection(
     disable_auto_negotiation: bool = True,
     certificate_type: int = 0,
     ice_transport_policy: int = 0,
+    certificate_pem: str | None = None,
+    key_pem: str | None = None,
 ) -> int:
     _raise_if_injected("rtcCreatePeerConnection")
     handle = next(_next_handle)
     _pcs[handle] = {
         "ice_servers": list(ice_servers),
+        "certificate_pem": certificate_pem,
+        "key_pem": key_pem,
         "local_sdp": None,
         "local_type": None,
         "remote_sdp": None,

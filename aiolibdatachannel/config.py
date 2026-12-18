@@ -53,6 +53,10 @@ class IceServer:
 IceServerLike: TypeAlias = str | IceServer
 
 
+# PKCS#8 and traditional PEM forms of a password-protected key.
+_ENCRYPTED_KEY_MARKERS = ("-----BEGIN ENCRYPTED PRIVATE KEY-----", "Proc-Type: 4,ENCRYPTED")
+
+
 @dataclass(slots=True, kw_only=True)
 class RTCConfiguration:
     """PeerConnection configuration.
@@ -74,6 +78,13 @@ class RTCConfiguration:
     disable_auto_negotiation: bool = True
     certificate_type: CertificateType = CertificateType.DEFAULT
     ice_transport_policy: TransportPolicy = TransportPolicy.ALL
+    # DTLS certificate and unencrypted key as PEM text, not file paths.
+    # Leave both None to generate a certificate per connection.
+    certificate_pem: str | None = None
+    key_pem: str | None = field(default=None, repr=False)
+
+    def __post_init__(self) -> None:
+        _validate_certificate_pem(self.certificate_pem, self.key_pem)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -90,3 +101,19 @@ class DataChannelOptions:
     protocol: str = ""
     negotiated: bool = False
     stream_id: int | None = None
+
+
+def _validate_certificate_pem(certificate_pem: str | None, key_pem: str | None) -> None:
+    """Reject incomplete pairs, certificate paths, and encrypted keys."""
+    if certificate_pem is None and key_pem is None:
+        return
+    if certificate_pem is None or key_pem is None:
+        raise ValueError("certificate_pem and key_pem must be set both or neither")
+    if "\0" in certificate_pem or "\0" in key_pem:
+        raise ValueError("certificate_pem and key_pem must not contain NUL bytes")
+    # libdatachannel reads a value without this header as a file path.
+    if "-----BEGIN CERTIFICATE-----" not in certificate_pem:
+        raise ValueError("certificate_pem must be PEM text, not a file path")
+    # OpenSSL would prompt on the terminal for the passphrase and block the caller.
+    if any(marker in key_pem for marker in _ENCRYPTED_KEY_MARKERS):
+        raise ValueError("key_pem must be unencrypted")

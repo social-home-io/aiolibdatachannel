@@ -57,6 +57,11 @@ nanobind_add_module(
 # The nanobind module calls libdatachannel's C API (rtc/rtc.h). Linking
 # the static ``datachannel`` target drags in libdatachannel + static deps.
 target_link_libraries(_native PRIVATE datachannel)
+if(NOT USE_MBEDTLS AND NOT USE_GNUTLS)
+    find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+    target_link_libraries(_native PRIVATE OpenSSL::Crypto)
+    target_compile_definitions(_native PRIVATE AIOLIB_USE_OPENSSL=1)
+endif()
 target_include_directories(_native PRIVATE vendor/libdatachannel/include)
 
 # Place the built extension at aiolibdatachannel/_native.<abi>.so inside
