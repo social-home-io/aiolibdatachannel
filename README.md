@@ -16,7 +16,8 @@ Python.
 pip install aiolibdatachannel
 ```
 
-Wheels are published for Linux (`manylinux_2_34` x86_64 / aarch64) and
+Wheels are published for Linux (`manylinux_2_34` and `musllinux_1_2`,
+x86_64 / aarch64) and
 macOS (arm64, 14.0+) per CPython version (`cp310` / `cp311` / `cp312` / `cp313` / `cp314` /
 `cp315`).
 Intel Macs and Windows aren't currently covered — Intel Mac because

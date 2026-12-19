@@ -121,7 +121,8 @@ Release wheels are produced by `.github/workflows/release.yml` using
 
 | Platform | Tags |
 |---|---|
-| Linux | `manylinux_2_34` x86_64 + aarch64 |
+| Linux (glibc) | `manylinux_2_34` x86_64 + aarch64 |
+| Linux (musl, e.g. Alpine) | `musllinux_1_2` x86_64 + aarch64 |
 | macOS | arm64 |
 
 One wheel is built per CPython version — `cp310`, `cp311`, `cp312`,
