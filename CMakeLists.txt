@@ -24,7 +24,9 @@ if(NOT DEFINED USE_MBEDTLS AND NOT DEFINED USE_GNUTLS)
     set(USE_GNUTLS OFF CACHE BOOL "" FORCE)
 endif()
 
-add_subdirectory(vendor/libdatachannel)
+# EXCLUDE_FROM_ALL keeps libdatachannel's install rules (static libraries,
+# headers, CMake config) out of the wheel; only _native is installed.
+add_subdirectory(vendor/libdatachannel EXCLUDE_FROM_ALL)
 
 # --- nanobind extension -----------------------------------------------------
 # scikit-build-core runs this file inside a build-isolation venv that has
