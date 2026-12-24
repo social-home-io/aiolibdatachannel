@@ -39,7 +39,7 @@ import threading
 from collections.abc import Callable
 from typing import Any
 
-# ---- Public enum values (mirror bindings.cpp's CallbackKind) ---------
+# ---- Public enum values (mirror bindings.h's CallbackKind) ---------
 
 ERR_SUCCESS: int = 0
 ERR_INVALID: int = -1
@@ -306,7 +306,7 @@ def delete_data_channel(dc: int) -> None:
         _inbox.pop(dc, None)
 
 
-# ---- Received-message inbox (mirrors bindings.cpp) --------------------
+# ---- Received-message inbox (mirrors data_channel.cpp) --------------------
 #
 # The real trampoline queues each message in a per-channel inbox and fires
 # CB_DC_MESSAGE (no payload) only when the inbox goes from empty to

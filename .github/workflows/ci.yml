@@ -23,8 +23,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -38,6 +36,28 @@ jobs:
           ruff format --check aiolibdatachannel tests
       - name: mypy
         run: mypy aiolibdatachannel
+
+  lint-cpp:
+    name: C++ formatting and static analysis
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install C++ lint tools
+        run: python -m pip install clang-format==22.1.8 clang-tidy==22.1.8 nanobind
+      - name: Check formatting
+        run: clang-format --dry-run --Werror src/_aiolibdatachannel/*.{cpp,h}
+      - name: Generate compilation database
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libssl-dev
+          cmake -S . -B build/lint -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DPython_EXECUTABLE="$(command -v python)"
+      - name: Run clang-tidy
+        run: clang-tidy -p build/lint src/_aiolibdatachannel/*.cpp
 
   tests-pure:
     name: Pure-Python tests (fake native, no C++ toolchain)

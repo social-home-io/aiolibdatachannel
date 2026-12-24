@@ -1,0 +1,9 @@
+# The binding mirrors positional parameters from the Python API.
+Checks: >
+  -*,
+  clang-analyzer-*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  performance-*
+WarningsAsErrors: '*'
+HeaderFilterRegex: 'src/_aiolibdatachannel/.*'

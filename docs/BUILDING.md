@@ -12,7 +12,9 @@ All platforms need:
   install `python3-dev`, or the versioned package such as `python3.10-dev`).
 - **CMake ≥ 3.24** and **Ninja** (the build backend falls back to Make
   if Ninja isn't present).
-- **A C++17 compiler**: GCC ≥ 10, Clang ≥ 11, or MSVC 2019+.
+- **A C++20 compiler and standard library** with support for designated
+  initializers, concepts and `std::in_range`. Only the `_native` binding
+  requires C++20. The vendored libdatachannel builds as C++17.
 - **OpenSSL development headers** (the default TLS backend).
 
 Platform specifics:
@@ -56,6 +58,27 @@ Run the full local verify:
 
 ```bash
 scripts/dev-build.sh
+```
+
+## Working on the C++ binding
+
+The files under `src/_aiolibdatachannel/` build one `_native` extension.
+`bindings.cpp` owns module initialization, error translation and the Python
+dispatcher. `bindings.h` declares the shared helpers and callback IDs.
+`peer_connection.cpp` handles peer lifecycle, SDP and ICE.
+`data_channel.cpp` handles channel lifecycle, sending and the receive inbox.
+Each file keeps the native callbacks alongside the functions that register them.
+
+Use `clang-format -i` to format the binding locally. CI checks formatting
+without modifying files and runs clang-tidy against CMake's compilation
+database. From the repository root, with the build prerequisites installed,
+run the following commands in Bash.
+
+```bash
+python -m pip install clang-format==22.1.8 clang-tidy==22.1.8 nanobind
+clang-format -i src/_aiolibdatachannel/*.{cpp,h}
+cmake -S . -B build/lint -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DPython_EXECUTABLE="$(command -v python)"
+clang-tidy -p build/lint src/_aiolibdatachannel/*.cpp
 ```
 
 ## Producing a wheel locally
@@ -137,6 +160,6 @@ statically linked in. Windows wheels aren't published yet.
   `pip install -e . -C cmake.define.OPENSSL_ROOT_DIR=/path/to/openssl`.
 - **`nanobind not found`** — install it explicitly: `pip install nanobind`.
   Normally `scikit-build-core` resolves it from `build-system.requires`.
-- **Changes to `bindings.cpp` aren't picked up** — editable rebuilds only
+- **Changes to the C++ binding aren't picked up** — editable rebuilds only
   trigger on import. Touch `__init__.py` or run
   `pip install -e . --no-build-isolation --force-reinstall`.
