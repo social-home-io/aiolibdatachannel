@@ -1,15 +1,14 @@
 cmake_minimum_required(VERSION 3.24)
 project(aiolibdatachannel LANGUAGES C CXX)
 
-set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 # --- libdatachannel configuration -------------------------------------------
 # Build libdatachannel as a static library linked directly into the nanobind
-# extension. Dependencies (usrsctp, libjuice, openssl) link statically as
-# well so the wheel ships one self-contained extension module.
+# extension along with usrsctp and libjuice. The release workflow bundles
+# the shared OpenSSL libraries when repairing wheels.
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 set(NO_EXAMPLES ON CACHE BOOL "" FORCE)
 set(NO_TESTS ON CACHE BOOL "" FORCE)
@@ -54,7 +53,11 @@ find_package(nanobind CONFIG REQUIRED)
 nanobind_add_module(
     _native
     src/_aiolibdatachannel/bindings.cpp
+    src/_aiolibdatachannel/peer_connection.cpp
+    src/_aiolibdatachannel/data_channel.cpp
 )
+# Require C++20 only for our binding. Dependencies select their own standards.
+target_compile_features(_native PRIVATE cxx_std_20)
 
 # The nanobind module calls libdatachannel's C API (rtc/rtc.h). Linking
 # the static ``datachannel`` target drags in libdatachannel + static deps.

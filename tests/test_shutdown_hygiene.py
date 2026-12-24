@@ -1,7 +1,6 @@
 """Shutdown-hygiene regression tests.
 
-Locks in two guarantees that the nanobind migration introduced and that
-regress easily if someone edits the wrapper or the binding:
+These tests exercise the Python wrapper and native binding together.
 
 1. **No un-retrieved futures.** Creating a DataChannel inside
    ``async with PeerConnection()`` and letting the block exit without
@@ -12,8 +11,10 @@ regress easily if someone edits the wrapper or the binding:
    PeerConnection lifecycles must not print ``nanobind: leaked N
    instances/functions``. The single-dispatcher pattern rules out the
    reference cycle the earlier port had.
+3. **Safe callback teardown.** A dispatcher that unregisters itself must
+   remain alive until Python has finished reporting any exception.
 
-Both checks run as subprocesses so we can observe the interpreter's
+The checks run as subprocesses so we can observe the interpreter's
 exit output (nanobind writes to stderr on teardown, and the
 unretrieved-future warning also appears at GC time). ``-X dev`` is
 set so those messages are amplified.
@@ -262,5 +263,43 @@ def test_cancel_mid_negotiation_does_not_deadlock() -> None:
         asyncio.run(main())
         """,
         timeout=15.0,
+    )
+    _assert_clean_exit(proc)
+
+
+def test_dispatcher_survives_unregister_until_error_reported() -> None:
+    """A failing dispatcher can clear the binding's last reference to itself."""
+    proc = _run(
+        """
+        import functools
+        import sys
+        import weakref
+
+        from aiolibdatachannel import LogLevel, RTCError, _native
+
+        def fail(*args):
+            _native.register_dispatcher(None)
+            raise RuntimeError("dispatcher failed")
+
+        # A partial keeps the callable itself out of fail's traceback.
+        callback = functools.partial(fail)
+        ref = weakref.ref(callback)
+        _native.register_dispatcher(callback)
+        del callback
+
+        reports = []
+
+        def report(error):
+            reports.append((ref() is not None and error.object is ref(), str(error.exc_value)))
+
+        sys.unraisablehook = report
+        _native.init_logger(LogLevel.ERROR, True)
+        try:
+            _native.get_dc_label(-1)  # Invalid handle logs an error synchronously.
+        except RTCError:
+            pass
+        assert reports == [(True, "dispatcher failed")], reports
+        assert ref() is None
+        """
     )
     _assert_clean_exit(proc)

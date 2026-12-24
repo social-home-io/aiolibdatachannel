@@ -113,7 +113,7 @@ out anyway. Pass `install_python_logger(my_logger)` or
 
 ## Development
 
-Full native build (requires a C++17 toolchain, CMake ≥ 3.24, ninja,
+Full native build (requires a C++20 toolchain, CMake ≥ 3.24, ninja,
 and OpenSSL headers):
 
 ```bash
