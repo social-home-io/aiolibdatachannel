@@ -56,8 +56,8 @@ nanobind_add_module(
     src/_aiolibdatachannel/peer_connection.cpp
     src/_aiolibdatachannel/data_channel.cpp
 )
-# Require C++20 only for our binding. Dependencies select their own standards.
-target_compile_features(_native PRIVATE cxx_std_20)
+# Require C++23 only for our binding. Dependencies select their own standards.
+target_compile_features(_native PRIVATE cxx_std_23)
 
 # The nanobind module calls libdatachannel's C API (rtc/rtc.h). Linking
 # the static ``datachannel`` target drags in libdatachannel + static deps.

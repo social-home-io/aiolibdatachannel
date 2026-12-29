@@ -12,9 +12,9 @@ All platforms need:
   install `python3-dev`, or the versioned package such as `python3.10-dev`).
 - **CMake ≥ 3.24** and **Ninja** (the build backend falls back to Make
   if Ninja isn't present).
-- **A C++20 compiler and standard library** with support for designated
+- **A C++23 compiler and standard library** with support for designated
   initializers, concepts and `std::in_range`. Only the `_native` binding
-  requires C++20. The vendored libdatachannel builds as C++17.
+  requires C++23. The vendored libdatachannel builds as C++17.
 - **OpenSSL development headers** (the default TLS backend).
 
 Platform specifics:
